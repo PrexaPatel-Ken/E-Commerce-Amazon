@@ -1,0 +1,53 @@
+# =============================================================================
+# Declarative Automation Bundle - e-commerce source-data generation platform.
+#
+# One bundle, three deployment targets (dev / uat / prod). Each target deploys
+# the SAME commit with the SAME task chain; only the environment selector and
+# the workspace location differ. No hostnames or user paths are hardcoded:
+# authentication (host + token) comes from the ambient CLI login locally and
+# from DATABRICKS_HOST / DATABRICKS_TOKEN GitHub Secrets in CD workflows.
+#
+# DEPLOYMENT vs EXECUTION: `databricks bundle deploy` creates/updates the job
+# DEFINITION only - it never starts a run. Data generation is always started
+# explicitly (job UI, CLI `jobs run-now`, or an explicit workflow step), and
+# production generation is NEVER auto-triggered by CD (see
+# .github/workflows/deploy-prod.yml).
+#
+# Targets:
+#   dev  - mode: development (deploying user owns resources, dev prefixes)
+#   uat  - isolated root path, environment=uat (25% volumes)
+#   prod - isolated root path, environment=prod (100% volumes). mode:
+#          production is intentionally NOT set - it requires a service
+#          principal run-as, which Free Edition does not offer. Isolation is
+#          guaranteed by the config_loader PROD write-guard instead.
+# =============================================================================
+
+bundle:
+  name: ecommerce-data-generation
+
+include:
+  - resources/*.yml
+
+variables:
+  environment:
+    description: Environment selector passed to the generation job (dev | uat | prod)
+    default: dev
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      environment: dev
+
+  uat:
+    variables:
+      environment: uat
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/ecommerce-bundles/uat/${bundle.name}
+
+  prod:
+    variables:
+      environment: prod
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/ecommerce-bundles/prod/${bundle.name}

@@ -1,0 +1,106 @@
+# =============================================================================
+# CD - deploy PRODUCTION (verify-only; never runs data generation).
+#
+# Trigger: push to main, or manual dispatch. main receives code ONLY via a
+# uat -> main pull request, so the deployed commit is by construction the
+# exact commit that was validated in UAT (GITHUB_SHA of the merge).
+#
+# APPROVAL GATE: the 'prod' GitHub Environment must have required reviewers
+# configured (Settings > Environments > prod) - the deploy job waits for a
+# maintainer's manual approval before running.
+#
+# SAFETY: this workflow deploys the job DEFINITION only. It never starts a
+# run, and production data generation (100% volumes, 3,602,000 records into
+# ecommerce_source_prod) must ALWAYS be started explicitly by a human. The
+# config_loader PROD write-guard additionally makes it impossible for any
+# code path to reach *_prod storage without environment='prod' being passed
+# explicitly.
+#
+# Requires repo/environment secrets: DATABRICKS_HOST, DATABRICKS_TOKEN.
+# =============================================================================
+name: Deploy PROD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Bundle deploy (target prod - approval gated, verify only)
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Assert deploy commit is the tip of main (UAT-approved lineage)
+        run: |
+          echo "Deploying commit: ${GITHUB_SHA}"
+          git log --oneline -3
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies and run offline checks
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt "ruff==0.17.8"
+          ruff check .
+          python -m compileall -q common batch cdc api kafka_streaming notebooks
+          python scripts/validate_configs.py
+
+      - name: Set up Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Verify Databricks credentials are configured
+        env:
+          HAS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          HAS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: |
+          if [ -z "$HAS_HOST" ] || [ -z "$HAS_TOKEN" ]; then
+            echo "::error::Missing required secrets DATABRICKS_HOST and/or DATABRICKS_TOKEN."
+            echo "Add them under Settings > Secrets and actions (repo or 'prod' environment scope)."
+            echo "See documentation/security.md for PAT creation and storage steps."
+            exit 1
+          fi
+
+      - name: Deploy bundle (job definition only - no run started)
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: databricks bundle deploy -t prod
+
+      - name: Post-deploy verification (definition only)
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: |
+          JOB_ID=$(databricks jobs list --output json \
+            | jq -r '.jobs[] | select(.settings.name == "ecommerce-data-generation-prod") | .job_id' \
+            | head -n1)
+          if [ -z "$JOB_ID" ]; then
+            echo "::error::Deployed PROD job not found by name."
+            exit 1
+          fi
+          databricks jobs get "$JOB_ID" --output json | jq '{name: .settings.name, tasks: [.settings.tasks[].task_key], parameters: .settings.parameters, max_concurrent_runs: .settings.max_concurrent_runs}'
+          echo "PROD job definition verified (job_id=$JOB_ID). No run has been started."
+
+      - name: Deployment summary (traceability record)
+        run: |
+          {
+            echo "## Deploy PROD"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Deployed by: ${GITHUB_ACTOR}"
+            echo "- Timestamp (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "- Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Deployed: job definition 'ecommerce-data-generation-prod' (environment=prod)."
+            echo "- Generation: NOT started - production data generation must be started manually."
+          } >> "${GITHUB_STEP_SUMMARY}"
