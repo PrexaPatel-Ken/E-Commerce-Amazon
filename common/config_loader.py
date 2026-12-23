@@ -40,6 +40,21 @@ JSON_FALLBACK_PATH = PROJECT_ROOT / "config" / "config.json"
 VALID_ENVIRONMENTS = ("dev", "uat", "prod")
 
 
+def environment_dir_name(schema_name: str) -> str:
+    """Environment subdirectory derived from a storage schema name.
+
+    ``ecommerce_source_uat`` -> ``"uat"``; an unsuffixed (legacy) schema
+    name -> ``""`` (the base directory). Used to scope the workspace-file
+    checkpoint fallback so dev, uat, and prod runs never share checkpoint
+    files (resume is offset-based; a shared file made a 25% UAT run resume
+    from a 10% DEV run's offsets and write only the delta).
+    """
+    for env in VALID_ENVIRONMENTS:
+        if schema_name.endswith(f"_{env}"):
+            return env
+    return ""
+
+
 def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
     """Recursively merge ``override`` into ``base`` (override values win)."""
     merged = copy.deepcopy(base)

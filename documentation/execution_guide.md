@@ -61,7 +61,7 @@ Run any time — including while 02 streams: per-table growth and freshness (sec
 
 ## Re-running and resetting
 
-* **Bigger volumes**: edit config; completed datasets are skipped — delete the dataset's checkpoint file in volume `checkpoints/` (or project `.checkpoints/`) to regenerate that dataset.
+* **Bigger volumes**: edit config; completed datasets are skipped — delete the dataset's checkpoint file in volume `checkpoints/` (or project `.checkpoints/<env>/`, e.g. `.checkpoints/uat/`; a legacy unsuffixed environment uses the `.checkpoints/` root) to regenerate that dataset.
 * **Full rebuild (legacy unsuffixed environment)**: drop schemas `ecommerce_source` / `ecommerce_audit` and the volume, rerun 00 → 10. Per environment: drop the matching `ecommerce_source_<env>` / `ecommerce_audit_<env>` schemas and `ecommerce_gen_files_<env>` volume, then rerun 00 → 10 with that environment selected.
 * **Streaming reset**: stop 02 and follow the reset procedure in troubleshooting.md — never delete topic files alone while keeping the consumer checkpoint (or vice versa).
 

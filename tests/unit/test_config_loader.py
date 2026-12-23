@@ -121,3 +121,34 @@ def test_legacy_default_load_is_unchanged():
     assert cfg["project"].get("environment") not in config_loader.VALID_ENVIRONMENTS
     assert config_loader.get_effective_volumes(cfg)["customers"] == 25_000
     config_validator.validate_or_raise(cfg)
+
+
+# ---------------------------------------------------------------------------
+# environment_dir_name (workspace-file checkpoint fallback scoping)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "schema_name, expected",
+    [
+        ("ecommerce_source_dev", "dev"),
+        ("ecommerce_source_uat", "uat"),
+        ("ecommerce_source_prod", "prod"),
+        ("ecommerce_source", ""),  # legacy: unsuffixed -> base directory
+        ("uatshop", ""),  # suffix must be preceded by "_"
+        ("ecommerce_source_uat_prod", "prod"),  # last suffix wins
+    ],
+)
+def test_environment_dir_name(schema_name, expected):
+    assert config_loader.environment_dir_name(schema_name) == expected
+
+
+def test_checkpoint_fallback_dirs_are_distinct_per_environment():
+    # Incident this prevents (Dec 23 2026): a 25% UAT run resumed from a 10%
+    # DEV run's SHARED checkpoint offsets, so only the 60% delta landed in
+    # the fresh _uat tables while the audit recorded full UAT totals.
+    dirs = {
+        config_loader.environment_dir_name(f"ecommerce_source_{env}")
+        for env in config_loader.VALID_ENVIRONMENTS
+    }
+    assert dirs == set(config_loader.VALID_ENVIRONMENTS)
+    # The legacy (unsuffixed) name must not collide with any environment dir.
+    assert config_loader.environment_dir_name("ecommerce_source") not in dirs
