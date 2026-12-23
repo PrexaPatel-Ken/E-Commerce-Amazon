@@ -19,7 +19,24 @@
 # Setup: config, storage (volume ensured), FK pools, and the streaming components.
 import sys
 
-PROJECT_ROOT = "/Workspace/Users/prexa.patel@kenexai.com/ecommerce_data_generation"
+# Locate the project root WITHOUT hardcoded paths: walk up from this
+# notebook's directory (the default CWD on Databricks Runtime 14+) until the
+# folder containing common/ is found. Works identically in the Git folder
+# and in any workspace copy of the project.
+from pathlib import Path
+
+
+def _find_project_root():
+    here = Path.cwd()
+    for candidate in (here, *here.parents):
+        if (candidate / "common" / "config_loader.py").exists():
+            return str(candidate)
+    raise FileNotFoundError(
+        f"Project root (folder containing common/) not found above {here}"
+    )
+
+
+PROJECT_ROOT = _find_project_root()
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
@@ -40,7 +57,12 @@ from kafka_streaming.streaming_checkpoint import StreamingCheckpoint
 from kafka_streaming.streaming_event_generator import StreamingEventGenerator
 from kafka_streaming.streaming_event_writer import StreamingEventConsumer, StreamingEventWriter
 
-CONFIG = config_loader.load_config()
+# Environment selection: interactive widget (default dev); job runs pass the
+# same widget name as a task parameter to select the environment.
+dbutils.widgets.dropdown("environment", "dev", ["dev", "uat", "prod"], "Environment")
+ENVIRONMENT = dbutils.widgets.get("environment")
+
+CONFIG = config_loader.load_config(environment=ENVIRONMENT)
 config_validator.validate_or_raise(CONFIG)
 logging_utils.setup_logging(CONFIG)
 STREAM_CFG = CONFIG["streaming"]
@@ -183,4 +205,5 @@ finally:
 # MAGIC **Next**: keep this running and open `03_kafka_event_ingestion` (read-only monitoring), or stop here and run `09_generation_audit`.
 
 # COMMAND ----------
+
 

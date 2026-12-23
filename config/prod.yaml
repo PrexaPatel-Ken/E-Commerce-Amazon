@@ -1,0 +1,25 @@
+# =============================================================================
+# PROD environment overlay - deep-merged OVER config/config.yaml by
+# common.config_loader.load_config(environment="prod"). Only the differences
+# from the base config are declared here; everything else is inherited.
+#
+# PROD: full-scale production data - 100% volumes (large profile), isolated
+# *_prod schemas and volume. The loader's PROD write-guard requires
+# environment="prod" to be passed EXPLICITLY before any *_prod storage name
+# can be used - no code path can reach production schemas by accident, and
+# production data generation is NEVER auto-triggered (CD pipelines deploy
+# code and verify only).
+# =============================================================================
+
+project:
+  environment: prod
+  logging_level: INFO
+  execution_mode: automated
+
+execution_profiles:
+  selected_profile: large        # 100% of dataset volumes
+
+storage:
+  schema_name: ecommerce_source_prod
+  audit_schema: ecommerce_audit_prod
+  volume_name: ecommerce_gen_files_prod

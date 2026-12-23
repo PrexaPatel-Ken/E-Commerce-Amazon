@@ -17,13 +17,35 @@
 # Load the CENTRAL configuration - the single source of truth for every parameter.
 import sys
 
-PROJECT_ROOT = "/Workspace/Users/prexa.patel@kenexai.com/ecommerce_data_generation"
+# Locate the project root WITHOUT hardcoded paths: walk up from this
+# notebook's directory (the default CWD on Databricks Runtime 14+) until the
+# folder containing common/ is found. Works identically in the Git folder
+# and in any workspace copy of the project.
+from pathlib import Path
+
+
+def _find_project_root():
+    here = Path.cwd()
+    for candidate in (here, *here.parents):
+        if (candidate / "common" / "config_loader.py").exists():
+            return str(candidate)
+    raise FileNotFoundError(
+        f"Project root (folder containing common/) not found above {here}"
+    )
+
+
+PROJECT_ROOT = _find_project_root()
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from common import config_loader, config_validator, logging_utils
 
-CONFIG = config_loader.load_config()          # reads config/config.yaml
+# Environment selection: interactive widget (default dev); job runs pass the
+# same widget name as a task parameter to select the environment.
+dbutils.widgets.dropdown("environment", "dev", ["dev", "uat", "prod"], "Environment")
+ENVIRONMENT = dbutils.widgets.get("environment")
+
+CONFIG = config_loader.load_config(environment=ENVIRONMENT)  # base config + config/<env>.yaml overlay
 config_validator.validate_or_raise(CONFIG)     # fail fast on any invalid value
 logging_utils.setup_logging(CONFIG)
 
@@ -93,4 +115,5 @@ else:
 # MAGIC **Next**: `01_master_data_generation` (master data + 12-month historical transactional seed).
 
 # COMMAND ----------
+
 
