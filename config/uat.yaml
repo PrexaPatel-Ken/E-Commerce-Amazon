@@ -1,0 +1,22 @@
+# =============================================================================
+# UAT environment overlay - deep-merged OVER config/config.yaml by
+# common.config_loader.load_config(environment="uat"). Only the differences
+# from the base config are declared here; everything else is inherited.
+#
+# UAT: meaningful validation at reduced scale - 25% data volumes (the "uat"
+# profile multiplier defined in the base config), fully isolated *_uat
+# schemas and volume. The loader's write-guard verifies these suffixes at
+# load time, so a uat run can never touch another environment's storage.
+# =============================================================================
+
+project:
+  environment: uat
+  logging_level: INFO
+
+execution_profiles:
+  selected_profile: uat          # 25% of 100% dataset volumes
+
+storage:
+  schema_name: ecommerce_source_uat
+  audit_schema: ecommerce_audit_uat
+  volume_name: ecommerce_gen_files_uat
