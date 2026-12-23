@@ -1,0 +1,25 @@
+# =============================================================================
+# Ruff configuration - CI parity with local runs (see .github/workflows/ci.yml).
+#
+# Deliberately minimal: gate on REAL defects only - E4/E7/E9 (pyflakes errors,
+# syntax problems) plus the F family (undefined names, unused bindings,
+# f-string issues). Style-modernization families (UP, I, EXE, SIM, ...) are
+# intentionally NOT selected: this codebase consistently uses typing.List /
+# typing.Dict annotations and Databricks-injected globals, and mechanical
+# modernization rewrites are out of scope. Add rule families deliberately,
+# not by default.
+# =============================================================================
+
+target-version = "py310"
+line-length = 120
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
+
+[lint.per-file-ignores]
+# Databricks notebooks: `spark`, `dbutils`, and `display` are injected into
+# the notebook namespace by the Databricks executor and do not exist at
+# import time in plain Python, so F821 (undefined name) is a false positive.
+# E402 (import not at top) is equally inherent: notebooks are linear cell
+# scripts where each cell imports what IT needs, by design.
+"notebooks/**" = ["F821", "E402"]
