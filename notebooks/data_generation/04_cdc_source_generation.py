@@ -96,7 +96,7 @@ spark.sql(f"""
     SELECT dataset_name, generation_status, generated_record_count, ingested_record_count,
            discrepancy_record_count, error_message
     FROM (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY dataset_name ORDER BY generation_start_timestamp DESC) AS rn
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY dataset_name ORDER BY CASE WHEN generation_status = 'RUNNING' THEN 1 ELSE 0 END, generation_start_timestamp DESC) AS rn
         FROM {STORAGE.audit_table('data_generation_audit')}
         WHERE dataset_name = 'source_shipments'
     ) WHERE rn = 1

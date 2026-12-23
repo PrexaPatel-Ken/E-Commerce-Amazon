@@ -156,6 +156,12 @@ for dataset, table_key, server, every_n in [
     ("products_api", "products_api", PRODUCT_SERVER, 25),
     ("customers_api", "customers_api", CUSTOMER_SERVER, 25),
 ]:
+    if dataset not in FULL_PULLS:
+        # Resume case: the full pull was skipped because its checkpoint says
+        # complete, so there is no extraction baseline (updated_since) to
+        # run the incremental demo from. Skip safely instead of KeyError.
+        print(f"{dataset}: full pull already complete; no incremental baseline, skipping incremental demo")
+        continue
     bumped = 0
     now_str = str(utcnow())  # same str(datetime) format as the backing store
     for index, record in enumerate(server.records):
