@@ -1,0 +1,11 @@
+# =============================================================================
+# E-commerce Data Generation Platform - Python dependencies
+# Runtime on Databricks serverless only needs PyYAML (preinstalled on the
+# platform; pinned here for CI parity). All other runtime code uses the
+# Python standard library - there are intentionally no other dependencies.
+# =============================================================================
+PyYAML==6.0.3
+
+# Development / CI only (linting + tests) - not required at runtime
+pytest>=8.0
+ruff>=0.8

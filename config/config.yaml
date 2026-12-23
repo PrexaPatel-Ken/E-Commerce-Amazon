@@ -1,0 +1,161 @@
+# =============================================================================
+# E-Commerce Data Generation Platform - Central Configuration
+# Single source of truth for ALL configurable project parameters.
+# No configurable values may be hardcoded in notebooks, modules, or utilities.
+# Versioned: keep the version in sync with project.project_version.
+# =============================================================================
+
+project:
+  project_name: ecommerce-data-generation-platform
+  project_version: "1.0.0"
+  environment: development
+  random_seed: 42
+  timezone: UTC
+  logging_level: INFO
+  execution_mode: interactive        # interactive | automated
+  enable_data_discrepancies: true
+  enable_audit_logging: true
+  enable_resume_generation: true
+
+# ---------------------------------------------------------------------------
+# Execution profiles scale every FINITE dataset volume by a percentage.
+# The selected profile is applied to dataset_volumes below at load time.
+# NOTE: streaming generation is NEVER scaled or capped by these profiles.
+# Profile multipliers are defined here (never hardcoded in Python).
+# ---------------------------------------------------------------------------
+execution_profiles:
+  selected_profile: medium            # small | medium | large
+  profiles:
+    small: 0.10
+    medium: 0.50
+    large: 1.00
+
+# ---------------------------------------------------------------------------
+# Default (100%) target record counts for every finite dataset.
+# Effective count = round(value * selected profile multiplier).
+# Streaming volume is intentionally absent here: streaming is unlimited.
+# ---------------------------------------------------------------------------
+dataset_volumes:
+  customers: 50000
+  products: 10000
+  vendors: 2000
+  products_api: 10000
+  customers_api: 50000
+  vendor_catalog: 100000
+  inventory: 100000
+  vendor_offers: 20000
+  coupons: 10000
+  orders: 500000          # distinct order_ids across item-grain order events
+  order_items: 1000000    # rows in source_orders_events (item grain)
+  transactions: 500000
+  wishlist_events: 500000
+  shipments: 500000      # rows in source_shipments (CDC source table)
+  cdc_events: 250000     # rows in source_shipment_cdc_events
+
+# ---------------------------------------------------------------------------
+# Streaming simulation (Kafka-style). Unlimited by default: generation runs
+# until the user manually stops the notebook. maximum_* apply ONLY when
+# enable_unlimited_streaming is false (dev/test finite mode).
+# ---------------------------------------------------------------------------
+streaming:
+  streaming_enabled: true
+  streaming_execution_mode: unlimited   # unlimited | finite
+  enable_unlimited_streaming: true
+  generation_interval_seconds: 5        # producer pause between micro-batches
+  events_per_micro_batch: 200
+  event_type_weights:
+    order: 0.40
+    transaction: 0.30
+    wishlist: 0.20
+    shipment: 0.10
+  consumer_trigger_interval_seconds: 10 # continuous Structured Streaming trigger
+  maximum_runtime_minutes: null         # only used in finite mode
+  maximum_events: null                   # only used in finite mode
+  streaming_log_interval: 10            # status prints every N micro-batches
+  enable_graceful_shutdown: true
+  enable_streaming_resume: true
+  # Paths are relative to the storage checkpoint volume root / topic root
+  checkpoint_location: streaming_producer      # producer resume state (JSON)
+  consumer_checkpoint_location: streaming_consumer  # Spark streaming checkpoint
+  topic_location: raw_topic             # simulated Kafka topic (JSONL files)
+
+# ---------------------------------------------------------------------------
+# Intentional data discrepancies. Each type is independently enableable.
+# Rates are fractions of affected rows (0.02 = 2%).
+# ---------------------------------------------------------------------------
+discrepancies:
+  null_values:        {enabled: true, rate: 0.02}
+  duplicate_records:  {enabled: true, rate: 0.02}
+  invalid_foreign_keys: {enabled: true, rate: 0.01}
+  incorrect_formats:  {enabled: true, rate: 0.01}
+  invalid_business_values: {enabled: true, rate: 0.01}
+  late_arriving_records: {enabled: true, rate: 0.02}
+  conflicting_updates: {enabled: true, rate: 0.01}
+
+# ---------------------------------------------------------------------------
+# Storage: Unity Catalog managed Delta tables. If the dedicated schema cannot
+# be created (permissions), modules fall back to <catalog>.default.
+# ---------------------------------------------------------------------------
+storage:
+  catalog_name: workspace
+  schema_name: ecommerce_source
+  audit_schema: ecommerce_audit
+  volume_name: ecommerce_gen_files     # managed UC volume under schema_name
+  source_table_prefix: source_
+  source_storage_type: delta_managed
+  file_format: delta
+  partition_columns: {}                # {table_name: [cols]}; empty = unpartitioned
+  checkpoint_base_path: checkpoints    # relative to volume root
+
+# ---------------------------------------------------------------------------
+# Generation engine behaviour (batching, retries, checkpoints).
+# ---------------------------------------------------------------------------
+generation:
+  generation_batch_size: 50000
+  spark_partition_count: 8
+  write_mode: append
+  retry_count: 3
+  retry_delay_seconds: 5
+  enable_incremental_generation: true
+  enable_parallel_generation: false
+  generation_checkpoint_enabled: true
+
+# ---------------------------------------------------------------------------
+# API simulation. Default is a fully offline mock API (no web server, no
+# internet). records_per_page is canonical; page_size mirrors it and the
+# validator enforces they stay equal.
+# ---------------------------------------------------------------------------
+api:
+  api_mode: offline_mock
+  records_per_page: 500
+  page_size: 500
+  api_retry_count: 3
+  api_timeout_seconds: 30
+  incremental_extraction_enabled: true
+
+# ---------------------------------------------------------------------------
+# CDC simulation for shipments. initial shipment and event counts come from
+# dataset_volumes (shipments, cdc_events) to avoid duplicated definitions.
+# ---------------------------------------------------------------------------
+cdc:
+  operation_weights:
+    I: 0.20
+    U: 0.70
+    D: 0.10
+  enable_insert_events: true
+  enable_update_events: true
+  enable_delete_events: true
+  enable_out_of_order_events: true
+  enable_duplicate_cdc_events: true
+  cdc_checkpoint_path: cdc            # relative to storage checkpoint volume root
+
+# ---------------------------------------------------------------------------
+# Historical window and realism patterns for all finite datasets.
+# ---------------------------------------------------------------------------
+historical:
+  historical_start_date: "2026-01-01"
+  historical_end_date: "2026-12-31"
+  enable_seasonality: true
+  enable_weekend_patterns: true
+  enable_festive_patterns: true
+  enable_late_arriving_records: true
