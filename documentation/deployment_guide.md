@@ -190,8 +190,10 @@ items marked **[you]** need action in GitHub/Databricks UIs.
 * [ ] **[repo]** `databricks bundle validate` succeeds for all three targets
       (CI/CD re-checks on every deploy; run locally with
       `databricks bundle validate -t dev|uat|prod`).
-* [ ] **[repo]** Deploy workflows never contain run-now steps; PROD deploys
-      definition-only (asserted by tests + workflow review).
+* [ ] **[repo]** Deploy DEV/PROD workflows never start runs; the only
+      CD-initiated run anywhere is UAT's opt-in `run_validation_job=true`
+      validation (manual dispatch only). PROD deploys are definition-only
+      (asserted by tests + workflow review).
 
 ### Data
 * [ ] **[you]** A DEV generation run completed at expected volumes (see
