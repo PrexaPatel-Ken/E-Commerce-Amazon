@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import random
-import string
 import uuid
 from typing import Optional
 
@@ -140,7 +139,7 @@ def bad_email(rng: random.Random) -> str:
         f"{rng.choice(['ann', 'bob', 'cat'])}.at.domain.com",      # missing @
         f"{rng.choice(['ann', 'bob'])}@@no-domain",               # double @
         f"user{rng.randint(10, 99)} @example.com",                # space
-        f"@missing-local.example.com",                            # no local part
+        "@missing-local.example.com",                             # no local part
     ]
     return rng.choice(variants)
 

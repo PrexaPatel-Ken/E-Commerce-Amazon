@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from pyspark.sql.types import (
     DateType,
@@ -387,7 +387,12 @@ class StorageUtils:
         if self._volume_ok:
             base = self.volume_path(self.checkpoint_rel)
         else:  # workspace-file fallback (config_loader defines the project root)
-            base = str(config_loader.PROJECT_ROOT / ".checkpoints")
+            # Environment-scoped (suffix from the selected storage schema):
+            # dev/uat/prod runs must never share checkpoint files, or an
+            # offset-based resume continues from ANOTHER environment's state.
+            root = config_loader.PROJECT_ROOT / ".checkpoints"
+            env = config_loader.environment_dir_name(self.schema_name)
+            base = str(root / env) if env else str(root)
         return f"{base}/{name}.json"
 
     def save_checkpoint(self, name: str, state: Dict[str, Any]) -> None:

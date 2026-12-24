@@ -4,20 +4,32 @@
 
 * Databricks Free Edition workspace with **serverless** compute.
 * Unity Catalog: current catalog `workspace`; permission to create schemas, a volume, and tables.
-* Project checked out at `/Users/prexa.patel@kenexai.com/ecommerce_data_generation/` (notebooks import modules via `sys.path`; namespace packages, no `__init__.py` needed).
+* Project checked out in the Git folder `/Workspace/Repos/prexa.patel@kenexai.com/E-Commerce-Amazon` (the original copy at `/Users/prexa.patel@kenexai.com/ecommerce_data_generation/` remains as an untouched reference). Notebooks locate the project root by walking up from their own directory, so any clone or copy of the project works; modules are namespace packages, no `__init__.py` needed.
 * PyYAML is available (verified); **Faker is NOT needed** — realistic values come from embedded pools.
+
+## Environments (DEV / UAT / PROD)
+
+Each notebook selects its environment with the `environment` dropdown widget (default `dev`); job runs pass the same name as a parameter. `config_loader.load_config(environment=...)` deep-merges the matching overlay (`config/dev.yaml`, `config/uat.yaml`, `config/prod.yaml`) over the base `config/config.yaml` — only the differences are declared in the overlay, everything else is inherited:
+
+| Environment | Profile | Data volume | Schemas / volume |
+| --- | --- | --- | --- |
+| dev | small | 10% | `ecommerce_source_dev` / `ecommerce_audit_dev` / `ecommerce_gen_files_dev` |
+| uat | uat (0.25) | 25% | `ecommerce_source_uat` / `ecommerce_audit_uat` / `ecommerce_gen_files_uat` |
+| prod | large | 100% | `ecommerce_source_prod` / `ecommerce_audit_prod` / `ecommerce_gen_files_prod` |
+
+A **write-guard** is enforced after all config merging: any `*_prod` storage name requires `environment="prod"` to have been passed explicitly (otherwise `PermissionError`), and a selected environment's storage names must carry its `_<env>` suffix (otherwise `ValueError`). No code path can reach production schemas by accident, and runs without an environment keep the legacy unsuffixed base schemas. **Production data generation is always a deliberate, explicit action** — never triggered automatically by any pipeline.
 
 ## Configuration
 
 `config/config.yaml` is the single source of truth (10 sections: project, execution_profiles, dataset_volumes, streaming, discrepancies, storage, generation, api, cdc, historical).
 
-* **Volume profiles**: `default` stores 100% targets (~3.60M finite records); the delivered run used **medium = 50%** (~1.80M). Streaming is uncapped by design.
+* **Volume profiles**: `default` stores 100% targets (~3.60M finite records); profile multipliers: small 0.10 (dev), uat 0.25, medium 0.50 (legacy default; the originally delivered run), large 1.00 (prod). Streaming is uncapped by design.
 * Change a profile or per-dataset volume in `execution_profiles` / `dataset_volumes`; effective volumes are computed by `config_loader.get_effective_volumes` and validated before any run (`config_validator.validate_or_raise`).
 * Discrepancy rates, stream intervals, batch sizes, seeds, and the historical window (default 2026-01-01 → 2026-12-31) are all config-driven.
 
 ## Finite pipeline — run order
 
-Run the notebooks in the `notebooks/` folder in this order (each is resume-safe: per-batch JSON checkpoints; already-complete datasets are skipped and audited `SKIPPED_ALREADY_COMPLETE`):
+Run the notebooks (in `notebooks/data_generation/`, `notebooks/streaming/`, `notebooks/validation/`) in this order (each is resume-safe: per-batch JSON checkpoints; already-complete datasets are skipped and audited `SKIPPED_ALREADY_COMPLETE`):
 
 1. **00_environment_setup** — schemas, UC volume, all 23 tables (idempotent; safe to rerun).
 2. **01_master_data_generation** — clean refs + dirty source customers/products/vendors, plus the 12-month historical seed into the event tables (250,000 orders = 510,000 item-grain rows, 255,000 transactions, 255,000 wishlist events).
@@ -29,7 +41,9 @@ Run the notebooks in the `notebooks/` folder in this order (each is resume-safe:
 8. **09_generation_audit** — audit rollup (read-only).
 9. **10_discrepancy_summary** — discrepancy rollup vs targets (read-only).
 
-The optional **sequential Lakeflow job** (created with this platform) automates 00 → 01 → 04 → 05 → 06 → 07 → 08 → 09 → 10 with concurrency 1. Notebook **02 is intentionally excluded** — it runs indefinitely.
+The **sequential Lakeflow job** `Ecommerce Data Generation - Finite Pipeline (Sequential)` (id 217357133237029) automates 00 → 01 → 04 → 05 → 06 → 07 → 08 → 09 → 10 with concurrency 1, running the **Git-folder** copies of the notebooks. It takes one job parameter, **`environment`** (default `dev`): the selected environment flows into every task, so the same job serves DEV/UAT/PROD against fully isolated schemas and volumes. Notebook **02 is intentionally excluded** — it runs indefinitely and stays a manual, interactive action (as does read-only monitoring notebook 03).
+
+**Manual alternative (no job)**: open each notebook in the Git folder, pick the environment in its `environment` dropdown, and run them in the order above — the semantics, checkpoints, and audit trail are identical to a job run.
 
 ## Continuous streaming — notebook 02 (the single trigger point)
 
@@ -47,8 +61,8 @@ Run any time — including while 02 streams: per-table growth and freshness (sec
 
 ## Re-running and resetting
 
-* **Bigger volumes**: edit config; completed datasets are skipped — delete the dataset's checkpoint file in volume `checkpoints/` (or project `.checkpoints/`) to regenerate that dataset.
-* **Full rebuild**: drop schemas `ecommerce_source` / `ecommerce_audit` and the volume, rerun 00 → 10.
+* **Bigger volumes**: edit config; completed datasets are skipped — delete the dataset's checkpoint file in volume `checkpoints/` (or project `.checkpoints/<env>/`, e.g. `.checkpoints/uat/`; a legacy unsuffixed environment uses the `.checkpoints/` root) to regenerate that dataset.
+* **Full rebuild (legacy unsuffixed environment)**: drop schemas `ecommerce_source` / `ecommerce_audit` and the volume, rerun 00 → 10. Per environment: drop the matching `ecommerce_source_<env>` / `ecommerce_audit_<env>` schemas and `ecommerce_gen_files_<env>` volume, then rerun 00 → 10 with that environment selected.
 * **Streaming reset**: stop 02 and follow the reset procedure in troubleshooting.md — never delete topic files alone while keeping the consumer checkpoint (or vice versa).
 
 ## Known audit artifacts (honest trail — expected, not errors)
@@ -76,4 +90,4 @@ Run any time — including while 02 streams: per-table growth and freshness (sec
 | source_vendor_offers | 10,200 | 10,000 |
 | source_coupons | 5,100 | 5,000 |
 
-Distinct keys hit the configured targets exactly; the surplus rows are the configured duplicate discrepancies. The streaming tables continue growing while notebook 02 runs (uncapped).
+Distinct keys hit the configured targets exactly; the surplus rows are the configured duplicate discrepancies. The streaming tables continue growing while notebook 02 runs (uncapped). At dev/uat/prod the same tables carry exactly 10% / 25% / 100% of the 100% targets (e.g. 5,000 / 12,500 / 50,000 distinct customers).

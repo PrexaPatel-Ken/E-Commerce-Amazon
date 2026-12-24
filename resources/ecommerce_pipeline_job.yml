@@ -1,0 +1,81 @@
+# =============================================================================
+# The finite sequential generation pipeline (9 tasks) as a bundle resource.
+#
+# Mirrors the manually created job "Ecommerce Data Generation - Finite
+# Pipeline (Sequential)" (job id 217357133237029): identical task keys,
+# dependency chain, queue, concurrency, and environment parameter. After the
+# first successful bundle deploy, the bundle-managed job
+# "ecommerce-data-generation-<target>" is the CD-owned equivalent.
+#
+# 02_kafka_streaming_generation is intentionally EXCLUDED: it is manual-only
+# (its TRIGGER POINT cell blocks until interrupted) and must never run in a
+# scheduled job.
+#
+# `parameters` passes the environment selector to every notebook (each
+# notebook calls config_loader.load_config(environment=ENVIRONMENT)), so a
+# bundle deployed to target X can only ever read/write environment X's
+# storage (enforced again at runtime by the PROD write-guard).
+# =============================================================================
+
+resources:
+  jobs:
+    ecommerce_data_generation:
+      name: ecommerce-data-generation-${bundle.target}
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      parameters:
+        - name: environment
+          default: ${var.environment}
+      tasks:
+        - task_key: 00_environment_setup
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/data_generation/00_environment_setup
+
+        - task_key: 01_master_data_generation
+          depends_on:
+            - task_key: 00_environment_setup
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/data_generation/01_master_data_generation
+
+        - task_key: 04_cdc_source_generation
+          depends_on:
+            - task_key: 01_master_data_generation
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/data_generation/04_cdc_source_generation
+
+        - task_key: 05_cdc_event_generation
+          depends_on:
+            - task_key: 04_cdc_source_generation
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/data_generation/05_cdc_event_generation
+
+        - task_key: 06_api_data_generation
+          depends_on:
+            - task_key: 05_cdc_event_generation
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/data_generation/06_api_data_generation
+
+        - task_key: 07_api_data_ingestion
+          depends_on:
+            - task_key: 06_api_data_generation
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/data_generation/07_api_data_ingestion
+
+        - task_key: 08_batch_data_generation
+          depends_on:
+            - task_key: 07_api_data_ingestion
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/data_generation/08_batch_data_generation
+
+        - task_key: 09_generation_audit
+          depends_on:
+            - task_key: 08_batch_data_generation
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/validation/09_generation_audit
+
+        - task_key: 10_discrepancy_summary
+          depends_on:
+            - task_key: 09_generation_audit
+          notebook_task:
+            notebook_path: ${workspace.file_path}/notebooks/validation/10_discrepancy_summary

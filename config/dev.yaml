@@ -1,0 +1,21 @@
+# =============================================================================
+# DEV environment overlay - deep-merged OVER config/config.yaml by
+# common.config_loader.load_config(environment="dev"). Only the differences
+# from the base config are declared here; everything else is inherited.
+#
+# DEV: fast feedback loop - 10% data volumes (small profile), fully isolated
+# *_dev schemas and volume. The loader's write-guard verifies these suffixes
+# at load time, so a dev run can never touch another environment's storage.
+# =============================================================================
+
+project:
+  environment: dev
+  logging_level: DEBUG           # verbose dev diagnostics
+
+execution_profiles:
+  selected_profile: small        # 10% of 100% dataset volumes
+
+storage:
+  schema_name: ecommerce_source_dev
+  audit_schema: ecommerce_audit_dev
+  volume_name: ecommerce_gen_files_dev

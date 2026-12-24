@@ -30,7 +30,7 @@ A fully configurable, Amazon-like **source-data generation platform** for Databr
 │   ├── uat.yaml             # UAT overlay (25% volumes, *_uat schemas)
 │   └── prod.yaml            # PROD overlay (100% volumes, *_prod schemas)
 ├── tests/                   # pytest: unit, integration, data-quality
-├── documentation/           # architecture, execution guide, data dictionary, troubleshooting
+├── documentation/           # architecture, execution guide, data dictionary, troubleshooting, security + deployment guides
 ├── .github/workflows/       # ci.yml + deploy-dev/uat/prod.yml
 ├── databricks.yml           # Declarative Automation Bundle (optional deployment path)
 ├── requirements.txt
@@ -67,10 +67,11 @@ Full details: `documentation/execution_guide.md`.
 
 * `pytest` suites run offline (no live workspace needed): config layering + PROD write-guard, generator utilities, discrepancy buffer, wiring checks, and data-quality rules.
 * GitHub Actions: CI on every PR/push (lint, syntax, YAML validation, unit tests); CD promotes merges to `develop`/`uat`/`main` with a manual approval gate on PROD. Deployment never auto-runs production data generation.
+* Deployment, rollback, and the end-to-end readiness checklist: `documentation/deployment_guide.md`.
 
 ## Security
 
-No credentials in code or config. All machine auth uses GitHub Secrets (workspace host + personal access token). See `documentation/security.md` (Phase 9 deliverable).
+No credentials in code or config. All machine auth uses GitHub Secrets (workspace host + personal access token). See `documentation/security_guide.md`.
 
 ## Free Edition constraints
 
