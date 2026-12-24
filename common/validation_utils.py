@@ -6,7 +6,7 @@ measure ACTUAL discrepancy rates against the configured targets.
 from __future__ import annotations
 
 import logging
-from typing import Dict, List, Tuple
+from typing import Dict, List
 
 from pyspark.sql.types import StringType
 

@@ -24,11 +24,12 @@ project:
 # Profile multipliers are defined here (never hardcoded in Python).
 # ---------------------------------------------------------------------------
 execution_profiles:
-  selected_profile: medium            # small | medium | large
+  selected_profile: medium            # small | medium | large | uat
   profiles:
-    small: 0.10
-    medium: 0.50
-    large: 1.00
+    small: 0.10     # DEV   - 10% of 100% volumes (config/dev.yaml selects this)
+    medium: 0.50    # legacy default (no environment overlay selected)
+    uat: 0.25       # UAT   - 25% of 100% volumes (config/uat.yaml selects this)
+    large: 1.00     # PROD  - 100% volumes (config/prod.yaml selects this)
 
 # ---------------------------------------------------------------------------
 # Default (100%) target record counts for every finite dataset.

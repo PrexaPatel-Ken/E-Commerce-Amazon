@@ -1,0 +1,109 @@
+# =============================================================================
+# CD - deploy UAT.
+#
+# Trigger: push to uat, or manual dispatch. Deploys the pushed commit as the
+# bundle-managed job "ecommerce-data-generation-uat" (environment=uat, 25%
+# volumes). Deploy NEVER starts a run by itself; a full UAT generation run
+# (which writes ~900K records into ecommerce_source_uat) is ONLY started when
+# a maintainer explicitly dispatches this workflow with
+# run_validation_job=true.
+#
+# Requires repo/environment secrets: DATABRICKS_HOST, DATABRICKS_TOKEN.
+# =============================================================================
+name: Deploy UAT
+
+on:
+  push:
+    branches: [uat]
+  workflow_dispatch:
+    inputs:
+      run_validation_job:
+        description: "After deploy, run the UAT generation job end-to-end (25% volumes)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-uat
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Bundle deploy (target uat)
+    runs-on: ubuntu-latest
+    environment: uat
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies and run offline checks
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt "ruff==0.17.8"
+          ruff check .
+          python -m compileall -q common batch cdc api kafka_streaming notebooks
+          python scripts/validate_configs.py
+
+      - name: Set up Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Verify Databricks credentials are configured
+        env:
+          HAS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          HAS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: |
+          if [ -z "$HAS_HOST" ] || [ -z "$HAS_TOKEN" ]; then
+            echo "::error::Missing required secrets DATABRICKS_HOST and/or DATABRICKS_TOKEN."
+            echo "Add them under Settings > Secrets and actions (repo or 'uat' environment scope)."
+            echo "See documentation/security.md for PAT creation and storage steps."
+            exit 1
+          fi
+
+      - name: Deploy bundle (job definition only - no run started)
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: databricks bundle deploy -t uat
+
+      - name: Optional - run UAT validation job end-to-end (manual dispatch only)
+        if: ${{ inputs.run_validation_job == true }}
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: |
+          JOB_ID=$(databricks jobs list --output json \
+            | jq -r '.jobs[] | select(.settings.name == "ecommerce-data-generation-uat") | .job_id' \
+            | head -n1)
+          if [ -z "$JOB_ID" ]; then
+            echo "::error::Deployed UAT job not found by name - aborting validation run."
+            exit 1
+          fi
+          RUN_ID=$(databricks jobs run-now --json "{\"job_id\": $JOB_ID, \"job_parameters\": {\"environment\": \"uat\"}}" --no-wait --output json | jq -r '.run_id')
+          echo "UAT validation run started: $RUN_ID"
+          for i in $(seq 1 240); do
+            STATE=$(databricks jobs get-run "$RUN_ID" --output json | jq -r '.state.life_cycle_state')
+            RESULT=$(databricks jobs get-run "$RUN_ID" --output json | jq -r '.state.result_state // ""')
+            echo "[$i] state=$STATE result=$RESULT"
+            if [ "$STATE" = "TERMINATED" ]; then break; fi
+            sleep 30
+          done
+          if [ "$RESULT" != "SUCCESS" ]; then
+            echo "::error::UAT validation run did not succeed (result=$RESULT). Inspect run $RUN_ID in the Jobs UI."
+            exit 1
+          fi
+          echo "UAT validation run SUCCEEDED."
+
+      - name: Deployment summary
+        run: |
+          {
+            echo "## Deploy UAT"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Deployed: job definition 'ecommerce-data-generation-uat' (environment=uat)."
+            echo "- Validation run: ${{ inputs.run_validation_job == true && 'requested' || 'not requested (deploy only)' }}."
+          } >> "${GITHUB_STEP_SUMMARY}"

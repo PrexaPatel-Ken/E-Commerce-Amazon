@@ -46,6 +46,14 @@ class MockApiServer:
                     line = line.strip()
                     if line:
                         records.append(json.loads(line))
+        else:
+            # A missing backing store yields an EMPTY server. That is valid
+            # for a genuinely fresh store, but it silently masked a missing
+            # mock volume during the Dec 23 UAT incident, so warn loudly.
+            logger.warning(
+                "Mock API '%s': backing store %s does not exist; starting EMPTY",
+                endpoint, path,
+            )
         server = cls(endpoint, records, config)
         logger.info("Mock API '%s' loaded %d records from %s", endpoint, len(records), path)
         return server

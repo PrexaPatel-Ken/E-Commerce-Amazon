@@ -26,7 +26,6 @@ from common.discrepancy_generator import (
     DiscrepancyBuffer,
     DiscrepancyGenerator,
     bad_email,
-    bad_phone,
 )
 from common.id_generator import dataset_seed
 

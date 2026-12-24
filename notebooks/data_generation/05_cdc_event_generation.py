@@ -19,7 +19,24 @@
 # Setup: central config + pools (shipment ids come from the source table).
 import sys
 
-PROJECT_ROOT = "/Workspace/Users/prexa.patel@kenexai.com/ecommerce_data_generation"
+# Locate the project root WITHOUT hardcoded paths: walk up from this
+# notebook's directory (the default CWD on Databricks Runtime 14+) until the
+# folder containing common/ is found. Works identically in the Git folder
+# and in any workspace copy of the project.
+from pathlib import Path
+
+
+def _find_project_root():
+    here = Path.cwd()
+    for candidate in (here, *here.parents):
+        if (candidate / "common" / "config_loader.py").exists():
+            return str(candidate)
+    raise FileNotFoundError(
+        f"Project root (folder containing common/) not found above {here}"
+    )
+
+
+PROJECT_ROOT = _find_project_root()
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
@@ -30,7 +47,12 @@ from common.storage_utils import StorageUtils
 from cdc.cdc_event_capture import CdcEventCapture
 from cdc.shipment_change_generator import build_shipment_change_rows
 
-CONFIG = config_loader.load_config()
+# Environment selection: interactive widget (default dev); job runs pass the
+# same widget name as a task parameter to select the environment.
+dbutils.widgets.dropdown("environment", "dev", ["dev", "uat", "prod"], "Environment")
+ENVIRONMENT = dbutils.widgets.get("environment")
+
+CONFIG = config_loader.load_config(environment=ENVIRONMENT)
 config_validator.validate_or_raise(CONFIG)
 logging_utils.setup_logging(CONFIG)
 VOLUMES = config_loader.get_effective_volumes(CONFIG)
@@ -113,7 +135,7 @@ spark.sql(f"""
     SELECT dataset_name, generation_status, generated_record_count, ingested_record_count,
            discrepancy_record_count, error_message
     FROM (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY dataset_name ORDER BY generation_start_timestamp DESC) AS rn
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY dataset_name ORDER BY CASE WHEN generation_status = 'RUNNING' THEN 1 ELSE 0 END, generation_start_timestamp DESC) AS rn
         FROM {STORAGE.audit_table('data_generation_audit')}
         WHERE dataset_name = 'shipment_cdc_events'
     ) WHERE rn = 1
@@ -133,4 +155,5 @@ spark.sql(f"""
 # MAGIC **Next**: `06_api_generation` / `07_api_ingestion` (offline mock API datasets).
 
 # COMMAND ----------
+
 
