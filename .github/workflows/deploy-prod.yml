@@ -84,7 +84,7 @@ jobs:
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
         run: |
           JOB_ID=$(databricks jobs list --output json \
-            | jq -r '.jobs[] | select(.settings.name == "ecommerce-data-generation-prod") | .job_id' \
+            | jq -r 'if type == "array" then .[] else (.jobs // [])[] end | select(.settings.name == "ecommerce-data-generation-prod") | .job_id' \
             | head -n1)
           if [ -z "$JOB_ID" ]; then
             echo "::error::Deployed PROD job not found by name."
